@@ -1,0 +1,51 @@
+name: 'Setup VS build environment'
+description: 'Clone FFmpeg, install MSYS2 packages, and fetch Windows deps'
+inputs:
+  gpl_deps:
+    description: 'Also download dep_gpl.7z and patch libx264 for static linking'
+    required: false
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - name: Create Build Environment
+      shell: cmd
+      run: |
+        set FF_BRANCH=%FF_VERSION%
+        if not [%FF_BRANCH%]==[master] set FF_BRANCH=release/%FF_VERSION%
+        git clone -b %FF_BRANCH% --depth 1 --no-tags https://code.ffmpeg.org/FFmpeg/FFmpeg.git ffmpeg-%FF_VERSION%
+        if not [%CONFIG_SUFFIX%]==[-default] copy /y config%CONFIG_SUFFIX%.sh config.sh
+
+    - uses: msys2/setup-msys2@v2
+      with:
+        release: false # disable installation cache, so exe path in avbuild.sh is correct
+        update: true
+        install: >-
+          make
+          diffutils
+          patch
+          pkg-config
+          nasm
+          yasm
+          mingw-w64-x86_64-glslang
+
+    - name: Install dev packages
+      shell: bash
+      run: |
+        curl -kL -o dep.7z https://sourceforge.net/projects/avbuild/files/dep/dep.7z/download
+        7z x -y dep.7z -otools
+        if [ "${{ inputs.gpl_deps }}" = "true" ]; then
+          curl -kL -o dep_gpl.7z https://sourceforge.net/projects/avbuild/files/dep/dep_gpl.7z/download
+          7z x -y dep_gpl.7z -otools
+          sed -i '/X264_API_IMPORTS/d' "ffmpeg-${FF_VERSION}/libavcodec/libx264.c"
+        fi
+        curl -kL -o libmdk-dep.zip https://nightly.link/wang-bin/devpkgs/workflows/${DEVPKGS_WORKFLOW:=build}/main/libmdk-dep.zip
+        7z x -y libmdk-dep.zip
+        7z x -y dep-av.7z -otools
+        cp -af tools/dep-av/* tools/dep/
+        curl -kL -o AMF-headers.tar.gz https://github.com/GPUOpen-LibrariesAndSDKs/AMF/releases/download/v$AMF_VER/AMF-headers-v$AMF_VER.tar.gz
+        tar xf AMF-headers.tar.gz -C tools/dep/include --strip-components=1
+        grep AMF_VERSION tools/dep/include/AMF/core/Version.h
+        sed -n '40,50p' tools/dep/include/AMF/components/DisplayCapture.h
+        pwd
+        find tools/dep*/windows*

@@ -1,0 +1,16 @@
+name: 'Checkout nv-codec-headers'
+description: 'Fetch and check out nv-codec-headers at the requested ref'
+inputs:
+  ref:
+    description: 'Git ref to check out (tag or branch)'
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Checkout nvenc
+      shell: bash
+      run: |
+        cd tools/nv-codec-headers
+        git fetch -t
+        git checkout ${{ inputs.ref }}
+        git --no-pager log -1

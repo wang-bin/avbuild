@@ -1,0 +1,25 @@
+name: 'Setup build environment'
+description: 'Run ci-before-build.sh and optionally install GPL deps'
+inputs:
+  gpl_deps:
+    description: 'Download and extract dep_gpl.7z into tools/'
+    required: false
+    default: 'false'
+  patch_x264_static:
+    description: 'Strip X264_API_IMPORTS for static libx264 linking'
+    required: false
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - name: Create Build Environment
+      shell: bash
+      run: |
+        ./tools/ci-before-build.sh
+        if [ "${{ inputs.gpl_deps }}" = "true" ]; then
+          wget https://sourceforge.net/projects/avbuild/files/dep/dep_gpl.7z/download -O dep_gpl.7z
+          7z x -y dep_gpl.7z -otools
+        fi
+        if [ "${{ inputs.patch_x264_static }}" = "true" ]; then
+          sed -i '/X264_API_IMPORTS/d' "ffmpeg-${FF_VERSION}/libavcodec/libx264.c"
+        fi

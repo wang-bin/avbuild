@@ -1,0 +1,34 @@
+name: 'Upload to SourceForge'
+description: 'Upload packaged SDK archives to SourceForge via scp'
+inputs:
+  pattern:
+    description: 'Glob of files to upload'
+    required: false
+    default: 'ffmpeg-*.7z'
+  dest:
+    description: 'Fixed remote directory under avbuild/. Empty derives OS from each 7z filename.'
+    required: false
+    default: ''
+runs:
+  using: composite
+  steps:
+    - name: Upload to SourceForge
+      shell: bash
+      run: |
+        if command -v apt-get >/dev/null 2>&1; then
+          sudo apt update
+          sudo apt install -y sshpass
+        elif command -v brew >/dev/null 2>&1; then
+          brew install hudochenkov/sshpass/sshpass
+        fi
+        FFV=${FF_VERSION}
+        for f in `ls ${{ inputs.pattern }}`; do
+          if [ -n "${{ inputs.dest }}" ]; then
+            DEST="${{ inputs.dest }}"
+          else
+            OS=${f%%-vs*}
+            OS=${OS##*${FFV}-}
+            DEST=$OS
+          fi
+          sshpass -p "$SF_PW_MAPPED" scp -o StrictHostKeyChecking=no "$f" "$SF_USER_MAPPED,avbuild@frs.sourceforge.net:/home/frs/project/a/av/avbuild/$DEST"
+        done
