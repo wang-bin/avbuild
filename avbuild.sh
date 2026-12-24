@@ -734,6 +734,7 @@ setup_vc_env() {
   mkdir -p "$BDIR"
   if [ -n "$WSL_DISTRO_NAME" ]; then
     local wrapper="bash $THIS_DIR/tools/wsl-msvc.sh"
+    export PKG_CONFIG_LIBDIR=
     TOOLCHAIN_OPT+=" --enable-cross-compile --target-os=win32 --arch=${target_tripple_arch/i386/x86}"
     TOOLCHAIN_OPT+=" --cc='$wrapper cl' --cxx='$wrapper cl' --ld='$wrapper link' --ar='$wrapper ar' --nm='$wrapper nm' --windres='$wrapper rc'"
     if configure_has 'disable-response-files' && [[ " $TOOLCHAIN_OPT " != *' --disable-response-files '* ]]; then
@@ -786,7 +787,19 @@ EOF
 
 setup_vc_desktop_env() {
 # http://ffmpeg.org/platform.html#Microsoft-Visual-C_002b_002b-or-Intel-C_002b_002b-Compiler-for-Windows
-  [ -z "$WSL_DISTRO_NAME" ] && [[ "$platform" != arm* ]] && enable_libmfx $platform # msys2: -I -libpath path starts with X:/. wsl: -libpath:X:/ is ignored
+  if [[ "$platform" != arm* ]]; then
+    if [ -n "$WSL_DISTRO_NAME" ]; then
+      local dep="$THIS_DIR/tools/dep/windows${PKG_CONFIG_ROOT_SUFFIX}"
+      export PKG_CONFIG_PATH="$dep/$platform/lib/pkgconfig:$dep/lib/pkgconfig:$PKG_CONFIG_PATH"
+      if pkg-config --exists vpl; then
+        enable_opt libvpl
+      elif pkg-config --exists libmfx; then
+        enable_opt libmfx
+      fi
+    else
+      enable_libmfx "$platform"
+    fi
+  fi
   [ -d "$AMF_DIR" -a "${platform:0:3}" != "arm" ] && EXTRA_CFLAGS+=" -I$AMF_DIR"
   [ -d "$SDL2_DIR" -a "${platform:0:3}" != "arm" ] && {
     EXTRA_CFLAGS+=" -I$SDL2_DIR/include"
