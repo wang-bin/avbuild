@@ -20,11 +20,21 @@ set BASH_CMD=%MSYS2_DIR%\usr\bin\bash.exe --login
 goto SetupAV
 
 :SetWSL
-set BASH_CMD=bash
-echo DO NOT forget to install nasm yasm pkg-config
-goto SetupAV
+set "WSL_EXE=%SystemRoot%\System32\wsl.exe"
+if exist "%SystemRoot%\Sysnative\wsl.exe" set "WSL_EXE=%SystemRoot%\Sysnative\wsl.exe"
+set WSL_ARGS=
+if defined AVBUILD_WSL_DISTRO set "WSL_ARGS=-d %AVBUILD_WSL_DISTRO%"
+if defined AVBUILD_WSL_DIR set WSL_ARGS=%WSL_ARGS% --cd "%AVBUILD_WSL_DIR%"
+set "WSL_TARGET=%OS:wsl_=%"
+if /i "%WINRT%"=="true" set "WSL_TARGET=winstore%OS_VER%"
+if not defined BUILD_NOW goto StartWSL
+"%WSL_EXE%" %WSL_ARGS% --exec bash ./avbuild.sh %WSL_TARGET% "%ARCH_LIST%"
+exit /b %errorlevel%
 
-
+:StartWSL
+echo Run: bash ./avbuild.sh %WSL_TARGET% "%ARCH_LIST%"
+"%WSL_EXE%" %WSL_ARGS% --exec bash -i
+exit /b %errorlevel%
 
 :SetupAV
 set HOME=%~dp0..

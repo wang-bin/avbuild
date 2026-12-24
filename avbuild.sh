@@ -337,12 +337,44 @@ setup_cc() {
 to_unix_path() {
   #preppend /mnt/ to the first path only. and always preppend /mnt/x before absolute path
   if command -v wslpath &>/dev/null; then
-    wslpath -u "$1" | sed 's,;,;/mnt/,g;s,:,,g'
+    wslpath -u "$1"
   elif command -v cygpath &>/dev/null; then
     cygpath -u "$1"
   else
     echo "$1"
   fi
+}
+
+# vcvarsall supplies a semicolon-separated Windows PATH for each target.
+wsl_vc_env() {
+  local target=${1/x86_64/x64}
+  local path_var=PATH_$target include_var=INCLUDE_$target lib_var=LIB_$target libpath_var=LIBPATH_$target
+  local entry unix_path vc_path=
+  local -a entries
+  if [ -n "${!path_var}" ]; then
+    IFS=';' read -ra entries <<< "${!path_var}"
+    for entry in "${entries[@]}"; do
+      [ -n "$entry" ] || continue
+      unix_path=$(wslpath -u "$entry") || continue
+      vc_path+="$unix_path:"
+    done
+    PATH=$vc_path$PATH
+    INCLUDE=${!include_var}
+    LIB=${!lib_var}
+    LIBPATH=${!libpath_var}
+  elif [ -n "$Platform" ] && [ "$(tolower "$Platform")" != "$target" ]; then
+    echo "The MSVC environment for $target is missing. Run vcbuild.bat with $target." >&2
+    return 1
+  fi
+  export PATH INCLUDE LIB LIBPATH
+  local name
+  for name in INCLUDE LIB LIBPATH VSLANG; do
+    case :$WSLENV: in
+      *:$name:*|*:$name/*:*) ;;
+      *) WSLENV=${WSLENV:+$WSLENV:}$name ;;
+    esac
+  done
+  export WSLENV VSLANG=1033
 }
 
 use_llvm_binutils() {
@@ -444,7 +476,16 @@ setup_win(){
   WIN_VER=$(printf "0x%02X%02X" $os_major $os_minor)
   echo "WIN_VER_SET: $WIN_VER_SET  WIN_VER:$WIN_VER"
   local win_cc=clang
-  cl.exe
+  local vc_arch=$(tolower "${1:-${Platform:-x86}}")
+  local vc_path_var=PATH_${vc_arch/x86_64/x64}
+  if [ -n "$WSL_DISTRO_NAME" ] && [[ ${USE_TOOLCHAIN:-cl.exe} == cl.exe ]] &&
+     { ${VC_BUILD:-false} || [ -n "${!vc_path_var}" ] || command -v cl.exe >/dev/null; }; then
+    wsl_vc_env "$vc_arch" || exit 1
+    if ! command -v cl.exe >/dev/null || [ -z "$INCLUDE" ] || [ -z "$LIB" ]; then
+      echo 'WSL MSVC requires cl.exe, INCLUDE and LIB from vcvarsall.bat' >&2
+      exit 1
+    fi
+  fi
   which cl.exe &>/dev/null && {
     win_cc=cl.exe # .exe: for wsl
   } || {
@@ -471,12 +512,13 @@ setup_win(){
     setup_vc_env $@
   fi
   TOOLCHAIN_OPT+=" --disable-stripping"
-  # FIXME: wslpath
-  WinSdkDir=$(to_unix_path $WindowsSdkDir)
-  dxva_h=$(find "$WinSdkDir/Include" -name dxva.h)
-  [ -f "$dxva_h" ] && {
+  if [ -n "$WindowsSdkDir" ]; then
+    WinSdkDir=$(to_unix_path "$WindowsSdkDir")
+    dxva_h=$(find "$WinSdkDir/Include" -name dxva.h 2>/dev/null)
+    [ -f "$dxva_h" ] && {
       grep -n DXVA_Tile_AV1 "$dxva_h" &>/dev/null || patch -p1 "$dxva_h" <patches/dxva-av1.diff
-  }
+    }
+  fi
   # LLVM for windows (on github ci /C/Program Files/LLVM/bin/clang) fail to build ffmpeg 4.4 libavfilter/vf_scale_cuda_bicubic.ptx.c(3625): fatal error C1060: compiler is out of heap space
   # master libavfilter/vf_scale_cuda.ptx.c: fatal error C1033: cannot open program database 'D:\a\avbuild\avbuild\build_sdk-vc-x64-clvs2022\vc140.pdb'
   [ -n "$MSYSTEM" ]  && USER_OPT+=" --disable-filter=scale_cuda"
@@ -636,7 +678,6 @@ setup_vc_env() {
 \            -guard*)                                            ;; # -guard:cf is not recognized by armasm\\
 \            -FS)                                                ;; # -FS is not recognized by armasm\\
 " "$FFSRC/configure"
-  echo Call "set MSYS2_PATH_TYPE=inherit" before msys2 sh.exe if cl.exe is not found!
   enable_lto=false # ffmpeg requires DCE, while vc with LTCG (-GL) does not support DCE
   # dylink crt
   if [ -d "$VC_LTL_DIR/TargetPlatform" ]; then
@@ -688,6 +729,22 @@ setup_vc_env() {
     target_tripple_arch=i386
   fi
   TARGET_TRIPLE=${target_tripple_arch}-pc-windows-msvc
+  local BDIR=$BUILD_DIR
+  [ -d "$BDIR" ] || BDIR=$THIS_DIR/build_$INSTALL_DIR
+  mkdir -p "$BDIR"
+  if [ -n "$WSL_DISTRO_NAME" ]; then
+    local wrapper="bash $THIS_DIR/tools/wsl-msvc.sh"
+    TOOLCHAIN_OPT+=" --enable-cross-compile --target-os=win32 --arch=${target_tripple_arch/i386/x86}"
+    TOOLCHAIN_OPT+=" --cc='$wrapper cl' --cxx='$wrapper cl' --ld='$wrapper link' --ar='$wrapper ar' --nm='$wrapper nm' --windres='$wrapper rc'"
+    if configure_has 'disable-response-files' && [[ " $TOOLCHAIN_OPT " != *' --disable-response-files '* ]]; then
+      TOOLCHAIN_OPT+=" --disable-response-files"
+    fi
+    {
+      printf 'export %s=%q\n' PATH "$PATH" INCLUDE "$INCLUDE" LIB "$LIB" LIBPATH "$LIBPATH" WSLENV "$WSLENV" VSLANG "$VSLANG"
+      printf 'export PKG_CONFIG_PATH=%q\n' "${THIS_DIR}/tools/dep/windows${PKG_CONFIG_ROOT_SUFFIX}/$platform/lib/pkgconfig:${THIS_DIR}/tools/dep_gpl/windows-desktop/$platform/lib/pkgconfig:${THIS_DIR}/tools/dep_gpl/windows-desktop/lib/pkgconfig:$PKG_CONFIG_PATH"
+    } > "$BDIR/.env.sh"
+    return 0
+  fi
   readarray -d ';' -t incs <<< "$INCLUDE"
   echo incs:  = ${incs[2]}
   nb_incs=${#incs[@]}
@@ -701,10 +758,7 @@ setup_vc_env() {
   done
   grep -q "\-\-extra\-windresflags" $FFSRC/configure && TOOLCHAIN_OPT+=" --windres=llvm-windres --extra-windresflags='$WINDRESFLAGS'"
 
-  local BDIR=$BUILD_DIR
-  [ -d "$BDIR" ] || BDIR=$THIS_DIR/build_$INSTALL_DIR
   rm -rf $BDIR/.env.sh
-  mkdir -p $BDIR
 # get env vars for given arch, and export for build
   local PATH_arch=PATH_$platform
   PATH_arch=${!PATH_arch}
@@ -819,7 +873,12 @@ setup_vc_common_env() {
       TOOLCHAIN_OPT+=" --disable-pic" # arm64 pic is enabled by: enabled spic && enable_weak pic
     } || ASM_OPT+=" --enable-thumb --cpu=armv7-a"
     which cpp &>/dev/null && { # install gcc
-      ASM_OPT+=" --as=armasm$BIT"
+      local armasm=armasm$BIT
+      if [ -n "$WSL_DISTRO_NAME" ]; then
+        ASM_OPT+=" --as='bash $THIS_DIR/tools/wsl-msvc.sh asm $platform $armasm.exe'"
+      else
+        ASM_OPT+=" --as=$armasm"
+      fi
     } || {
       echo "ASM is disabled: cpp is required by gas-preprocessor but it is missing. make sure (mingw) gcc is in your PATH"
       ASM_OPT=--disable-asm
@@ -1711,7 +1770,7 @@ config1(){
     [ -f config.h ] && echo configuration does not change. skip configure && reconf=false
   fi
   if $reconf; then
-    [ -f .env.sh ] && . .env.sh && cat .env.sh && type -a clang
+    [ -f .env.sh ] && . .env.sh
     echo configuration changes
 	rm -f config-utf8.h
     time eval $CONFIGURE
@@ -1873,16 +1932,20 @@ build_all(){
           USE_TOOLCHAIN="gcc${arch##*gcc}"
           arch=${arch%%?gcc*}
         fi
-        CONFIG_JOBS=(${CONFIG_JOBS[@]} %$((${#CONFIG_JOBS[@]}+1)))
         # TODO: will vars (IS_CLANG, arch, USE_TOOLCHAIN) in sub process be modified by other process?
         config1 $os $arch $USE_TOOLCHAIN &
+        CONFIG_JOBS+=("$!")
         USE_TOOLCHAIN=$USE_TOOLCHAIN0
         IS_CLANG=$IS_CLANG0
       done
       [ ${#CONFIG_JOBS[@]} -gt 0 ] && {
         echo "waiting for all configure jobs(${#CONFIG_JOBS[@]}) finished..."
-        wait ${CONFIG_JOBS[@]}
-        [ $? == 0 ] && echo "all configuration are finished" || exit 1
+        local pid config_failed=false
+        for pid in "${CONFIG_JOBS[@]}"; do
+          wait "$pid" || config_failed=true
+        done
+        $config_failed && exit 1
+        echo "all configuration are finished"
       }
     }
   }
@@ -2013,5 +2076,13 @@ make_universal()
 }
 mkdir -p .dir
 
+if [ -n "$WSL_DISTRO_NAME" ]; then
+  case ${1:-} in
+    vc|win*|uwp*) bash "$THIS_DIR/tools/patch-wsl-msvc.sh" "$FFSRC" || exit 1 ;;
+    '') if ${VC_BUILD:-false}; then
+          bash "$THIS_DIR/tools/patch-wsl-msvc.sh" "$FFSRC" || exit 1
+        fi ;;
+  esac
+fi
 build_all "$@"
 echo "${SECONDS}"s elapsed

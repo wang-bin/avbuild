@@ -61,5 +61,24 @@ You can request to add your configuration. If not accepted, customize yourself a
 ## Link Static FFmpeg Libraries
 When linking static libs to your program, all dependencies must be specified in your linker flags. The dependencies can be found in https://sourceforge.net/projects/avbuild/files/dep/dep.7z/download
 
-## TODO
-- Azure pipeline/github action: vs2022+WSL
+## Build Windows targets with MSVC from WSL2
+
+Keep the avbuild checkout, a clean FFmpeg checkout and the build directories in
+the same WSL filesystem. Install `build-essential`, `pkg-config`, `nasm` and
+`perl` in WSL. Use paths without spaces for the checkouts as required by FFmpeg.
+
+Run these commands in Windows Command Prompt from the Windows avbuild checkout.
+Set `AVBUILD_WSL_DIR` to the avbuild checkout inside WSL. FFmpeg can be at
+`$AVBUILD_WSL_DIR/FFmpeg` or specified with `FFSRC` in that checkout's `config.sh`.
+
+```bat
+set AVBUILD_WSL=1
+set AVBUILD_WSL_DISTRO=Ubuntu
+set AVBUILD_WSL_DIR=/home/runner/avbuild
+set BUILD_NOW=1
+tools\vcbuild.bat VS2026 win10 x64
+```
+
+Omit `BUILD_NOW` to start an interactive shell. For GitHub Actions, use a Windows
+runner with a working WSL2 distro, stage the checkouts and dependencies there,
+then copy the resulting `sdk-*` directory back to `GITHUB_WORKSPACE` for upload.

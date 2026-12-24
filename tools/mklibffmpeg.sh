@@ -44,7 +44,6 @@ DUP_OBJS=(libswscale/log2_tab.o libswresample/log2_tab.o libavcodec/log2_tab.o l
   libavfilter/scale_filters.o
   libavformat/golomb_tab.o
   libavcodec/reverse.o libavdevice/reverse.o
-  libavformat/to_upper4.o
   libavformat/dca_sample_rate_tab.o
   libavformat/ac3_channel_layout_tab.o
   libavformat/jpegtables.o
@@ -55,19 +54,16 @@ DUP_OBJS=(libswscale/log2_tab.o libswresample/log2_tab.o libavcodec/log2_tab.o l
   libavformat/ffjni.o
   libavformat/bitstream.o
   libavformat/opus_frame_duration_tab.o # 8.x
-  libavformat/h2645_parse.o libavformat/lcevctab.o # 8.1
   libavutil/avutilres.o
   libavcodec/avcodecres.o
   libavcodec/half2float.o   # half2float.c is in libavutil, but not built into libavutil, always built in swscale
   libavcodec/vulkan.o
   libavcodec/timecode_internal.o
   libavcodec/float_scalarproduct.o
-  libavcodec/x86/emms.o
   libavdevice/avdeviceres.o
   libavformat/avformatres.o
   libavfilter/avfilterres.o
   libavfilter/vulkan.o
-  libavfilter/x86/emms.o
   libavresample/avresample.o
   libswscale/swscaleres.o
   libswscale/vulkan/vulkan.o
@@ -76,11 +72,24 @@ DUP_OBJS=(libswscale/log2_tab.o libswresample/log2_tab.o libavcodec/log2_tab.o l
   libswscale/framepool.o
   libswscale/aarch64/ops_asmgen.o # for host exe
   libswscale/aarch64/ops_static.o # for host exe
-  libswscale/x86/emms.o
   libswresample/swresampleres.o
   libswresample/reverse.o
   libpostproc/postprocres.o
   )
+for obj in to_upper4.o h2645_parse.o lcevctab.o; do
+    [ ! -f "libavcodec/$obj" ] || DUP_OBJS+=("libavformat/$obj")
+done
+# Shared-only builds may have no libavutil copy of the external MMX helper.
+emms=
+for dir in libavutil libavcodec libavfilter libswscale; do
+    obj=$dir/x86/emms.o
+    [ -f "$obj" ] || continue
+    if [ -n "$emms" ]; then
+        DUP_OBJS+=("$obj")
+    else
+        emms=$obj
+    fi
+done
 if [ -f "$BUILD_DIR/libavcodec/vulkan_shaderc.o" -a -f "$BUILD_DIR/libavfilter/vulkan_shaderc.o" ]; then
 # ffmpeg > 7.1
     DUP_OBJS+=(libavfilter/vulkan_shaderc.o libavfilter/vulkan_glslang.o
@@ -102,7 +111,9 @@ grep -q ffjni.c libavformat/file.d 2>/dev/null && DUP_OBJS+=(libavcodec/ffjni.o)
 printf -v excludes '%s'"|" "${DUP_OBJS[@]}"
 excludes=${excludes%|}
 excludes=$(echo "$excludes"  |sed 's,\.,\\.,g') # libavfilter/vulkan.o will exclude libavfilter/vulkan/*.o, so need to escape dot
-OBJS=`find compat lib* -name "*.o" |grep -vE "${excludes}"`
+obj_dirs=(lib*/)
+[ ! -d compat ] || obj_dirs+=(compat)
+OBJS=$(find "${obj_dirs[@]%/}" -name '*.o' | grep -vE "${excludes}")
 # appveyor PATH value is very large, xargs gets error "environment is too large for exec", so use echo
 OBJS=$(echo -n $OBJS)
 MAJOR_GUESS=`cat libavutil/libavutil.version |grep MAJOR |cut -d '=' -f 2`

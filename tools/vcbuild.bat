@@ -11,7 +11,6 @@
 @echo off
 set MSYS2_PATH_TYPE=inherit
 set PATH_CLEAN=%PATH%
-SET WSLENV=WindowsSdkDir:Platform:VC_BUILD:VisualStudioVersion:INCLUDE:LIB:LIBPATH:PATH_arm:LIB_arm:LIBPATH_arm:PATH_arm64:LIB_arm64:LIBPATH_arm64:PATH_x86:LIB_x86:LIBPATH_x86:PATH_x64:LIB_x64:LIBPATH_x64
 set VC_LTL_LIB=%VC_LTL_DIR%\TargetPlatform\6.0.6000.0\lib
 :: set cl.exe language to English, used by dep-cc (awk)
 set VSLANG=1033
@@ -99,8 +98,9 @@ if not [%OS%] == [%OS:uwp=%] (
     set WINRT=true
     set WINSTORE=true
 )
-set HOST_WSL=fase
+set HOST_WSL=false
 if not [%OS%] == [%OS:wsl=%] set HOST_WSL=true
+if "%AVBUILD_WSL%"=="1" set HOST_WSL=true
 
 :: Arch: x86, x64, arm, arm64, all, or a list. CMD splits on comma, so also accept
 :: trailing args (x64,arm64 / x64 arm64) and quoted lists ("x64 arm64").
@@ -348,6 +348,10 @@ if exist "%VC_LTL_DIR%\VC-LTL helper for nmake.cmd" (
 goto end
 
 :end
+if /i "%HOST_WSL%"=="true" (
+  if defined WSLENV call set "WSLENV=%%WSLENV%%:"
+  call set "WSLENV=%%WSLENV%%WindowsSdkDir:WindowsSDKVersion:Platform:VC_BUILD:VS_CL:WINRT:VisualStudioVersion:VSLANG:INCLUDE:LIB:LIBPATH:PATH_arm:LIB_arm:LIBPATH_arm:INCLUDE_arm:PATH_arm64:LIB_arm64:LIBPATH_arm64:INCLUDE_arm64:PATH_x86:LIB_x86:LIBPATH_x86:INCLUDE_x86:PATH_x64:LIB_x64:LIBPATH_x64:INCLUDE_x64:FFSRC/p:JOBS:USER_OPT"
+)
 @echo INCLUDE=%INCLUDE%
 @echo LIB=%LIB%
 @echo LIBPATH=%LIBPATH%
