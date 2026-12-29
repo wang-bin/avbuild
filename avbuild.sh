@@ -252,6 +252,15 @@ add_elf_flags() {
   # rpath
 }
 
+enable_linux_relr() {
+  case "$1" in
+    ''|amd64|*86*|arm*|aarch64) return ;;
+  esac
+  # Requires LLD >= 15; GNU ld support is target-dependent (2.38 x86, 2.43 AArch64/LoongArch).
+  EXTRA_LDFLAGS+=" -Wl,-z,pack-relative-relocs"
+  return 0
+}
+
 if [ -n "$PKG_CONFIG_PATH_MFX" -a -d "$PKG_CONFIG_PATH_MFX" ]; then
   host_is MinGW || host_is MSYS || export PKG_CONFIG_PATH=$PKG_CONFIG_PATH:$PKG_CONFIG_PATH_MFX
 fi
@@ -926,6 +935,7 @@ setup_ohos_env() {
   OHOS_HEADER_TRIPLE=${TRIPLE_ARCH}-linux-$os
   local CROSS_PREFIX=${TRIPLE_ARCH}-unknown-linux-ohos-
   CLANG_FLAGS+=" --target=${OHOS_HEADER_TRIPLE} -D__MUSL__ --sysroot=$OHOS_NDK/sysroot"
+  EXTRA_LDFLAGS+=" -Wl,--pack-dyn-relocs=relr"
   #[ -z "$API_SUFFIX" ] && include_with_sysroot_compat /usr/include/$OHOS_HEADER_TRIPLE # TODO: not required if api level is set in --target=
   clangxxs=(`find $OHOS_NDK/llvm/bin -name "clang++*"`) # can not be "clang*": clang-tidy
   clangxx=${clangxxs[0]}
@@ -1079,6 +1089,15 @@ use armv6t2 or -mthumb-interwork: https://gcc.gnu.org/onlinedocs/gcc-4.5.3/gcc/A
   } || {
     LFLAGS_CLANG+=" -gcc-toolchain \$NDK_ROOT/$ANDROID_GCC_DIR_REL" # ld from gcc toolchain. TODO: lld?
   }
+  # API 28-29 require the Android-specific RELR tags; API 30 supports standard tags.
+  if $IS_CLANG && [ "$API_LEVEL" -ge 23 ]; then
+    if [ "$API_LEVEL" -ge 28 ]; then
+      EXTRA_LDFLAGS+=" -Wl,--pack-dyn-relocs=android+relr"
+      [ "$API_LEVEL" -lt 30 ] && EXTRA_LDFLAGS+=" -Wl,--use-android-relr-tags"
+    else
+      EXTRA_LDFLAGS+=" -Wl,--pack-dyn-relocs=android"
+    fi
+  fi
   $TRY_FIX_CORTEX_A8 && EXTRA_LDFLAGS+=" -Wl,--fix-cortex-a8"
   $FFGIT || [ "$ANDROID_ARCH" == "arm" ] && [[ $FFMAJOR <  4 ]] && CFLAGS_CLANG="-fno-integrated-as -gcc-toolchain \$NDK_ROOT/$ANDROID_GCC_DIR_REL $CFLAGS_CLANG" # Disable integrated-as for better compatibility, but need as from gcc toolchain. from ndk cmake
   local ANDROID_SYSROOT_LIB_REL="platforms/android-$API_LEVEL/arch-${ANDROID_ARCH}"
@@ -1561,6 +1580,7 @@ setup_linux_env() {
   if [ -n "$SYSROOT" ]; then
     CROSS_PREFIX=$(linux_gnu_triple $ARCH)-
     setup_gnu_env $ARCH ${LINUX_NAME}
+    enable_linux_relr "$ARCH"
   cat>>$THIS_DIR/build_$INSTALL_DIR/.env.sh<<EOF
 export PKG_CONFIG_PATH=${THIS_DIR}/tools/dep/linux/${ARCH}/lib/pkgconfig:${THIS_DIR}/tools/dep_gpl/linux_${ARCH}/lib/pkgconfig:$PKG_CONFIG_PATH
 EOF
@@ -1581,6 +1601,7 @@ EOF
     EXTRA_CFLAGS+=" $CFLAGS_GCC $GCC_FLAGS"
     EXTRA_LDFLAGS+=" $LFLAGS_GCC $GCC_FLAGS"
   }
+  enable_linux_relr "$ARCH"
   [ "$USE_TOOLCHAIN" == "gcc" ] || TOOLCHAIN_OPT="--cc=$USE_TOOLCHAIN $TOOLCHAIN_OPT"
   INSTALL_DIR=${USE_TOOLCHAIN##*/}
   INSTALL_DIR=${INSTALL_DIR%%-*}
