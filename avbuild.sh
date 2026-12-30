@@ -1644,6 +1644,9 @@ config1(){
   }
   local os=${1//[-.]/_} # e.g. windows-desktop, ios9.0, because '-' in ${x-y} is an individual operation, '.' is not allowed in var name
   local os_ver=${os%%[0-9]*}
+  case $os_ver in
+    android|ohos|linux) EXTRA_CFLAGS+=" -fno-unwind-tables -fno-asynchronous-unwind-tables" ;;
+  esac
   eval os_opt='${'${os_ver}'_OPT}'
   USER_OPT+=" $os_opt"
   if [ "$os" != "$os_ver" ]; then
