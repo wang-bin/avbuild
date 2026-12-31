@@ -164,8 +164,8 @@ BUILD_TOOLS=gcc
 host_is MinGW32 && BUILD_TOOLS=mingw-w64-i686-gcc
 host_is MinGW64 && BUILD_TOOLS=mingw-w64-x86_64-gcc
 host_is MinGW || host_is MSYS && {
-  echo "install msys2 packages: pacman -Sy --needed make diffutils patch pkg-config nasm yasm $BUILD_TOOLS"
-  which nasm || pacman -Sy --noconfirm --needed make diffutils patch pkg-config nasm yasm $BUILD_TOOLS
+  echo "install msys2 packages: pacman -Sy --needed make diffutils patch pkg-config nasm $BUILD_TOOLS"
+  which nasm || pacman -Sy --noconfirm --needed make diffutils patch pkg-config nasm $BUILD_TOOLS
 }
 
 android_arch(){

@@ -21,7 +21,7 @@ goto SetupAV
 
 :SetWSL
 set BASH_CMD=bash
-echo DO NOT forget to install nasm yasm pkg-config
+echo DO NOT forget to install nasm pkg-config
 goto SetupAV
 
 

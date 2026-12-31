@@ -26,7 +26,6 @@ runs:
           patch
           pkg-config
           nasm
-          yasm
           mingw-w64-x86_64-glslang
 
     - name: Install dev packages

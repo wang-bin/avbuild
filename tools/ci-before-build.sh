@@ -7,7 +7,7 @@ export XZ_OPT="--threads=`getconf _NPROCESSORS_ONLN` -9e" # -9e. -8/9 will disab
   ln -sf config{${CONFIG_SUFFIX},}.sh;
 
 git submodule update --init --recursive
-pkgs="nasm yasm"
+pkgs="nasm"
 if [ "$TARGET_OS" == "wasm" ]; then
   pkgs+=" emscripten"
 fi
