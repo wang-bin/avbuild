@@ -35,7 +35,8 @@ if [ `which dpkg` ]; then
     fi
     sudo apt install -y $pkgs
 elif [ `which brew` ]; then
-    pkgs+=" hudochenkov/sshpass/sshpass llvm shaderc" # gnu-tar pkg-config perl xz p7zip"
+    pkgs+=" hudochenkov/sshpass/sshpass" # gnu-tar pkg-config perl xz p7zip"
+    [ "$TARGET_OS" == "macOS" ] && pkgs+=" shaderc" # glslc
     brew install $pkgs
     NDK_HOST=darwin
 fi

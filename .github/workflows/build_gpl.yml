@@ -19,7 +19,7 @@ env:
 jobs:
   Apple:
     # See: https://docs.github.com/en/actions/configuring-and-managing-workflows/configuring-a-workflow#configuring-a-build-matrix
-    runs-on: macos-26
+    runs-on: macos-latest
     env:
       TARGET_OS: ${{ matrix.target }}
       CONFIG_SUFFIX: -gpl-${{ matrix.config }}
@@ -291,7 +291,7 @@ jobs:
         path: ffmpeg-*.tar.xz
 
   Android:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     env:
       TARGET_OS: android
       CONFIG_SUFFIX: -gpl-${{ matrix.config }}
